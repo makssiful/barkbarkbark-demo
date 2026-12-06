@@ -1,0 +1,3 @@
+# Python sidecar only — not used by the Node app (keeps AGENTS.md "no native Node deps").
+# Install:  python -m venv stt/.venv && stt\.venv\Scripts\pip install -r stt/requirements.txt
+faster-whisper>=1.1.0

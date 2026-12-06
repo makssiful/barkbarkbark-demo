@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>barkbarkbark</title>
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <script>
+    // Apply the saved theme before first paint — app.js is deferred and would
+    // otherwise flash the default dark palette for light-theme users.
+    (() => {
+      const t = localStorage.getItem('barkTheme');
+      if (t && t !== 'dark') document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body>
+  <!-- Login view -->
+  <main id="login-view" class="hidden">
+    <form id="login-form" class="login-card">
+      <img src="/icon.png" alt="barkbarkbark" class="app-logo" width="72" height="72" />
+      <h1>barkbarkbark</h1>
+      <p class="login-lead">Private chat a friend sent you. Sign up, then tell them your username so they can invite you.</p>
+      <p class="login-rules">Username: 2–32 characters, letters, numbers, _ and - (capitals count). Password: at least 8 characters.</p>
+      <label>
+        username
+        <input id="login-username" name="username" autocomplete="username" required />
+      </label>
+      <label>
+        password
+        <input id="login-password" type="password" autocomplete="current-password" required />
+      </label>
+      <label id="signup-confirm-label" class="hidden">
+        confirm password
+        <input id="signup-confirm" type="password" autocomplete="new-password" />
+      </label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button id="auth-submit" type="submit">log in</button>
+      <button id="auth-toggle" class="ghost-btn" type="button">sign up</button>
+    </form>
+  </main>
+
+  <!-- App view: servers | channels | chat -->
+  <div id="app-view" class="hidden">
+    <nav id="servers-col" aria-label="servers">
+      <div id="mode-tabs" role="tablist" aria-label="chat mode">
+        <button id="mode-groups" class="mode-tab active" type="button" role="tab">group chats</button>
+        <button id="mode-dms" class="mode-tab" type="button" role="tab">direct messages</button>
+      </div>
+      <button id="new-server-btn" class="ghost-btn" type="button" title="start a new group chat">＋ new group chat</button>
+      <div id="server-list" class="list"></div>
+      <button id="logout-btn" class="ghost-btn" type="button">log out</button>
+    </nav>
+
+    <nav id="channels-col" aria-label="channels">
+      <header id="channels-header" class="col-title">
+        <span id="server-title"></span>
+        <button id="group-control-btn" type="button" title="group control panel">⚙ <span id="group-control-name"></span></button>
+      </header>
+      <div id="group-control-panel" class="hidden">
+        <div id="gc-title">group control</div>
+        <section id="gc-displayname" class="gc-section">
+          <div class="gc-label">your display name in this group</div>
+          <form id="nickname-form" class="mini-form">
+            <input id="nickname-input" maxlength="32" placeholder="display name" autocomplete="off" />
+            <button type="submit" title="save">save</button>
+          </form>
+          <p id="nickname-notice" class="notice" role="alert"></p>
+        </section>
+        <section id="gc-invite" class="gc-section">
+          <div class="gc-label">invite a member</div>
+          <form id="invite-form" class="mini-form">
+            <input id="invite-username" placeholder="username" autocomplete="off" />
+            <button type="submit" title="invite">invite</button>
+          </form>
+          <p id="invite-notice" class="notice" role="alert"></p>
+        </section>
+        <section id="gc-danger" class="gc-section">
+          <div class="gc-label">danger zone</div>
+          <button id="group-delete-btn" class="danger-chip" type="button">delete group chat</button>
+          <p id="group-delete-notice" class="notice" role="alert"></p>
+        </section>
+        <button id="group-control-close" class="ghost-btn" type="button">close</button>
+      </div>
+      <div id="channel-list" class="list"></div>
+      <form id="channel-form" class="mini-form hidden">
+        <input id="channel-name" maxlength="40" placeholder="name this chat" autocomplete="off" />
+        <button type="submit" title="create channel">+</button>
+      </form>
+      <p id="channel-notice" class="notice" role="alert"></p>
+      <form id="dm-form" class="mini-form hidden">
+        <input id="dm-username" maxlength="32" placeholder="username (needs an account)" autocomplete="off" />
+        <button type="submit" title="open dm">+</button>
+      </form>
+      <p id="dm-notice" class="notice" role="alert"></p>
+    </nav>
+
+    <section id="chat-col">
+      <header id="chat-header" class="col-title">
+        <img src="/icon.png" alt="" class="app-logo" width="22" height="22" />
+        <span id="chat-title"></span>
+        <button id="pins-btn" class="hidden" type="button" title="pinned messages">📌</button>
+        <select id="mic-device" class="hidden" title="microphone"></select>
+        <img id="me-avatar" class="avatar hidden" alt="my avatar" title="change avatar" />
+        <input id="avatar-input" type="file" accept="image/*" class="hidden" />
+        <button id="theme-toggle" type="button" title="toggle light / dark">☾</button>
+        <button id="settings-btn" type="button" title="settings">⚙</button>
+      </header>
+      <div id="settings-panel" class="hidden">
+        <form id="settings-form">
+          <!-- Mic Setup (Phase 6.5b): device, permission, engine, test, server STT status -->
+          <section id="mic-setup" aria-labelledby="mic-setup-title">
+            <h3 id="mic-setup-title">Mic Setup</h3>
+            <p id="mic-status-strip" class="mic-status-strip" role="status">
+              checking mic status…
+            </p>
+            <label id="settings-mic-label">
+              <span>microphone</span>
+              <select id="settings-mic-device"></select>
+            </label>
+            <div class="mic-setup-actions">
+              <button id="mic-request-btn" class="ghost-btn" type="button">request mic access</button>
+              <button id="mic-test-btn" class="ghost-btn" type="button">test mic</button>
+            </div>
+            <label id="settings-stt-engine-label">
+              <span>dictation engine</span>
+              <select id="stt-engine">
+                <option value="auto">auto (recommended)</option>
+                <option value="browser">browser (Chrome / Edge Web Speech)</option>
+                <option value="server">server (Whisper — works in Opera GX)</option>
+              </select>
+            </label>
+            <p id="stt-server-status" class="mic-hint" role="status"></p>
+            <p id="mic-access-hint" class="mic-hint hidden" role="status"></p>
+            <label id="dictate-autosend-row">
+              <input type="checkbox" id="dictate-autosend" />
+              auto-send after dictation
+            </label>
+          </section>
+          <hr class="settings-divider" />
+          <label id="settings-theme-label">
+            <span>theme</span>
+            <select id="settings-theme">
+              <option value="dark">After Dark (default)</option>
+              <option value="light">Daylight</option>
+              <option value="oled">OLED Black</option>
+              <option value="blurple">Blurple</option>
+            </select>
+          </label>
+          <hr class="settings-divider" />
+          <input id="settings-current" type="password" placeholder="current password" autocomplete="current-password" />
+          <input id="settings-new" type="password" placeholder="new password" autocomplete="new-password" />
+          <div class="settings-actions">
+            <button type="submit">change password</button>
+            <button id="settings-close" class="ghost-btn" type="button" title="close">close</button>
+          </div>
+          <p id="settings-notice" class="notice" role="alert"></p>
+        </form>
+      </div>
+      <div id="pins-panel" class="hidden">
+        <div class="pins-title">pinned messages</div>
+        <div id="pins-list"></div>
+      </div>
+      <div id="messages" aria-live="polite"></div>
+      <div id="typing-line" aria-live="polite"></div>
+      <div id="composer-wrap">
+        <!-- Phase 6: emoji picker + GIF panel, absolute-positioned above the composer. -->
+        <emoji-picker
+          id="emoji-picker"
+          class="dark hidden"
+          data-source="/vendor/emoji-data.json"
+        ></emoji-picker>
+        <div id="gif-panel" class="hidden">
+          <form id="gif-search-form">
+            <input id="gif-search-input" maxlength="100" placeholder="search giphy" autocomplete="off" />
+            <button type="submit">search</button>
+          </form>
+          <p id="gif-status" role="alert"></p>
+          <div id="gif-grid"></div>
+          <footer id="gif-attribution">Powered By GIPHY</footer>
+        </div>
+        <p id="speech-notice" role="alert"></p>
+        <div id="reply-bar" class="hidden">
+          <span id="reply-bar-text"></span>
+          <button id="reply-cancel" type="button" title="cancel reply">✕</button>
+        </div>
+        <!-- Dictation pop-out: real documentPictureInPicture window when
+             supported (Chrome 116+); this in-page overlay is the fallback.
+             Anyone in the channel sees the speaker's live caption + the chat
+             log (the in-window structure mirrors the ids the PiP gets). -->
+        <div id="dictate-pip" class="dictate-pip hidden">
+          <div id="dictate-title">dictate</div>
+          <div id="dictate-caption" role="status"></div>
+          <div id="dictate-log"></div>
+          <div class="dictate-actions">
+            <button id="dictate-popout" type="button" title="pop out to a floating window">⧉ pop out</button>
+            <button id="dictate-close" type="button">✕</button>
+          </div>
+        </div>
+        <form id="composer" class="hidden">
+          <input id="composer-input" maxlength="4000" placeholder="message" autocomplete="off" />
+          <button id="gif-btn" type="button" title="send a GIF">GIF</button>
+          <button id="emoji-btn" type="button" title="emoji">😀</button>
+          <button id="pip-btn" type="button" title="picture in picture">⧉</button>
+          <button id="dictate-autosend-btn" type="button" title="auto-send dictation">auto-send</button>
+          <button id="mic-btn" class="mic" type="button" title="dictate">🎤</button>
+          <button type="submit">send</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- New group chat modal: pops over the app, wide enough to read the whole name -->
+  <div id="new-server-modal" class="modal hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">start a new group chat</h2>
+      <form id="server-form">
+        <input id="server-name" maxlength="60" placeholder="group chat name" autocomplete="off" />
+        <p id="server-notice" class="notice" role="alert"></p>
+        <div class="modal-actions">
+          <button id="modal-cancel" class="ghost-btn" type="button">cancel</button>
+          <button type="submit">create group</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/vendor/socket.io.min.js"></script>
+  <!-- emoji-picker-element (^1): vendored as a single-file ESM bundle built by
+       jsdelivr's /+esm endpoint — the npm package's index.js is a multi-file
+       re-export ('./picker.js', './database.js') that cannot be vendored as
+       one file. The emoji DATA is vendored too (see data-source above), so
+       the picker works without any CDN at runtime. -->
+  <script type="module" src="/vendor/emoji-picker-element.js"></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "barkbarkbark",
+  "version": "0.1.0",
+  "description": "Discord-style chat for friend groups, Tailscale-only. Text + embeds, GIFs, emoji, profile pictures.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "seed": "node --env-file-if-exists=.env src/seed.js",
+    "stt": "python stt/sidecar.py",
+    "stt:venv": "python -m venv stt/.venv"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.2.1",
+    "link-preview-js": "^5.0.0",
+    "multer": "^2.2.0",
+    "sharp": "^0.35.3",
+    "socket.io": "^4.8.3"
+  }
+}

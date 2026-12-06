@@ -1,0 +1,13 @@
+node_modules/
+data/
+uploads/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa
+*.db
+# Python STT sidecar venv + Whisper cache noise (models live in user cache)
+stt/.venv/
+stt/**/__pycache__/
