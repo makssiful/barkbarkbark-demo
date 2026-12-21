@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Discord-style chat for friend groups, Tailscale-only. Text + embeds, GIFs, emoji, profile pictures.",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "engines": {
     "node": ">=22.9"

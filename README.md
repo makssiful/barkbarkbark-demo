@@ -1,5 +1,7 @@
 # barkbarkbark
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
 Discord-style chat for a small group — text, link embeds, GIFs, emoji, profile pictures, and 1:1 DMs. Run it on your own machine. Optionally publish it on a Tailscale tailnet so people you invite can open one link.
 
 ## Stack
