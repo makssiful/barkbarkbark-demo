@@ -769,8 +769,10 @@ input:focus-visible { outline: none; } /* inputs use their ring instead */
   position: absolute;
   top: 3.4rem; /* just under the chat header */
   right: 1rem;
-  width: 260px;
+  width: 295px;
   max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 4.5rem);
+  overflow-y: auto;
   z-index: 20;
   border-radius: 12px;
   padding: 0.9rem;
@@ -779,19 +781,105 @@ input:focus-visible { outline: none; } /* inputs use their ring instead */
   box-shadow: 0 16px 48px rgb(0 0 0 / 0.55), 0 0 24px rgb(145 70 255 / 0.1);
 }
 
-#settings-form {
+.settings-stack,
+.settings-subform {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
-#settings-form input { width: 100%; }
+.settings-subform input { width: 100%; }
+
+.settings-section-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.settings-select-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.settings-select-label select {
+  width: 100%;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-3);
+  color: var(--text);
+  outline: none;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.secret-box {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  background: var(--bg-3);
+  border: 1px solid var(--accent-ring);
+}
+
+.secret-box code {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  color: var(--text);
+  user-select: all;
+  word-break: break-all;
+}
+
+.secret-box button {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.75rem;
+  flex-shrink: 0;
+}
+
+#recovery-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--bg-3);
+  border-bottom: 1px solid var(--accent-ring);
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+#recovery-banner code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  background: var(--elev);
+  border: 1px solid var(--border-strong);
+  user-select: all;
+}
+
+#recovery-banner button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.76rem;
+}
 
 .settings-actions { display: flex; gap: 0.4rem; }
 .settings-actions button { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
 .settings-actions button[type='submit'] { flex: 1; }
 
-#settings-notice { padding: 0; }
+#settings-notice,
+#recovery-notice,
+#admin-reset-notice { padding: 0; }
 
 #messages {
   flex: 1;

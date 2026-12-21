@@ -16,8 +16,13 @@ import {
   createSession,
   defaultAvatar,
   deleteSession,
+  generateRecoveryCode,
+  generateTempPassword,
+  normalizeRecoveryCode,
   parseCookies,
+  requireAdmin,
   requireAuth,
+  revokeUserSessions,
   SESSION_COOKIE,
   toPublicUser,
   userFromRequest,
@@ -212,16 +217,66 @@ app.post('/api/register', async (req, res) => {
   const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
   if (exists) return res.status(400).json({ error: 'username already taken' });
   const hash = await bcrypt.hash(password, 10);
+  const recoveryCode = generateRecoveryCode();
+  const recoveryHash = await bcrypt.hash(normalizeRecoveryCode(recoveryCode), 10);
   const result = db
-    .prepare('INSERT INTO users (username, password_hash, avatar_url) VALUES (?, ?, ?)')
-    .run(username, hash, defaultAvatar(username));
+    .prepare(
+      'INSERT INTO users (username, password_hash, avatar_url, recovery_code_hash) VALUES (?, ?, ?, ?)'
+    )
+    .run(username, hash, defaultAvatar(username), recoveryHash);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid);
   const token = createSession(user.id);
   res.setHeader(
     'Set-Cookie',
     `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}`
   );
-  res.json({ user: toPublicUser(user) });
+  res.json({ user: toPublicUser(user), recovery_code: recoveryCode });
+});
+
+// Self-service password reset using a one-time recovery code. Shares login
+// rate-limiting and always runs bcrypt against DUMMY_HASH when absent so
+// usernames / recovery-code presence can't be enumerated.
+app.post('/api/reset-password', async (req, res) => {
+  const { username, recovery_code, new_password } = req.body ?? {};
+  if (
+    typeof username !== 'string' ||
+    typeof recovery_code !== 'string' ||
+    typeof new_password !== 'string'
+  ) {
+    return res.status(400).json({ error: 'username, recovery_code, and new_password required' });
+  }
+  if (new_password.length < 8 || new_password.length > 128) {
+    return res.status(400).json({ error: 'new password must be 8–128 characters' });
+  }
+  if (loginLocked(username)) {
+    return res.status(429).json({ error: 'too many failed attempts, try again later' });
+  }
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+  const normalized = normalizeRecoveryCode(recovery_code);
+  const ok = await bcrypt.compare(normalized, user?.recovery_code_hash ?? DUMMY_HASH);
+  if (!user || !user.recovery_code_hash || !ok) {
+    recordLoginFail(username);
+    return res.status(401).json({ error: 'invalid username or recovery code' });
+  }
+  loginFails.delete(username);
+  const newHash = await bcrypt.hash(new_password, 10);
+  // Atomically consume the one-time recovery code (prevents concurrent reuse)
+  // and revoke all old HTTP + Socket.IO sessions.
+  const upd = db
+    .prepare('UPDATE users SET password_hash = ?, recovery_code_hash = NULL WHERE id = ? AND recovery_code_hash = ?')
+    .run(newHash, user.id, user.recovery_code_hash);
+  if (upd.changes === 0) {
+    return res.status(401).json({ error: 'invalid username or recovery code' });
+  }
+  revokeUserSessions(user.id);
+  disconnectUserSockets(user.id);
+  const token = createSession(user.id);
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}`
+  );
+  res.json({ user: toPublicUser(updated) });
 });
 
 app.post('/api/logout', (req, res) => {
@@ -240,8 +295,8 @@ app.post('/api/me/password', requireAuth, async (req, res) => {
   if (typeof current_password !== 'string' || typeof new_password !== 'string') {
     return res.status(400).json({ error: 'current_password and new_password required' });
   }
-  if (new_password.length < 8) {
-    return res.status(400).json({ error: 'new password must be at least 8 characters' });
+  if (new_password.length < 8 || new_password.length > 128) {
+    return res.status(400).json({ error: 'new password must be 8–128 characters' });
   }
   const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
   const ok = await bcrypt.compare(current_password, user.password_hash);
@@ -252,9 +307,76 @@ app.post('/api/me/password', requireAuth, async (req, res) => {
   );
   // Revoke every other session; this device's token stays valid.
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, token);
+  revokeUserSessions(req.user.id, token);
+  disconnectUserSockets(req.user.id, token);
   res.json({ ok: true });
 });
+
+// Generate or rotate the logged-in user's one-time recovery code (requires current password).
+app.post('/api/me/recovery-code', requireAuth, async (req, res) => {
+  const { current_password } = req.body ?? {};
+  if (typeof current_password !== 'string' || !current_password) {
+    return res.status(400).json({ error: 'current password required' });
+  }
+  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+  const ok = await bcrypt.compare(current_password, user.password_hash);
+  if (!ok) return res.status(401).json({ error: 'current password incorrect' });
+  const recoveryCode = generateRecoveryCode();
+  const recoveryHash = await bcrypt.hash(normalizeRecoveryCode(recoveryCode), 10);
+  db.prepare('UPDATE users SET recovery_code_hash = ? WHERE id = ?').run(recoveryHash, req.user.id);
+  res.json({ recovery_code: recoveryCode, has_recovery_code: true });
+});
+
+// ---- admin user management (is_admin only) ----
+app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
+  const rows = db
+    .prepare(
+      'SELECT id, username, is_admin, (recovery_code_hash IS NOT NULL) AS has_recovery_code, created_at FROM users ORDER BY username COLLATE NOCASE'
+    )
+    .all();
+  res.json({
+    users: rows.map((u) => ({
+      id: u.id,
+      username: u.username,
+      is_admin: !!u.is_admin,
+      has_recovery_code: !!u.has_recovery_code,
+      created_at: u.created_at,
+    })),
+  });
+});
+
+app.post('/api/admin/users/:id/reset-password', requireAuth, requireAdmin, async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'invalid user id' });
+  }
+  const target = db.prepare('SELECT id, username FROM users WHERE id = ?').get(targetId);
+  if (!target) return res.status(404).json({ error: 'user not found' });
+
+  let tempPassword = req.body?.new_password;
+  if (tempPassword === undefined || tempPassword === null || tempPassword === '') {
+    tempPassword = generateTempPassword(16);
+  } else if (typeof tempPassword !== 'string' || tempPassword.length < 8 || tempPassword.length > 128) {
+    return res.status(400).json({ error: 'new password must be 8–128 characters' });
+  }
+
+  const hash = await bcrypt.hash(tempPassword, 10);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, target.id);
+  // Keep admin's current session if resetting self; revoke all sessions for everyone else.
+  const keepToken = target.id === req.user.id ? parseCookies(req.headers.cookie)[SESSION_COOKIE] : null;
+  revokeUserSessions(target.id, keepToken);
+  disconnectUserSockets(target.id, keepToken);
+  res.json({ ok: true, user: { id: target.id, username: target.username }, temp_password: tempPassword });
+});
+
+function disconnectUserSockets(userId, keepToken = null) {
+  if (!io) return;
+  for (const s of io.sockets.sockets.values()) {
+    if (s.user?.id !== userId) continue;
+    if (keepToken && parseCookies(s.handshake.headers.cookie)[SESSION_COOKIE] === keepToken) continue;
+    s.disconnect(true);
+  }
+}
 
 // ---- avatar upload (Phase 7) ----
 // multer README: memoryStorage keeps the file in req.file.buffer; fileFilter

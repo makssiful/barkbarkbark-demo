@@ -95,18 +95,74 @@ function showView(view) {
 
 // ---- login / logout ----
 
-// The same card switches between login and signup modes; signupMode picks
-// which endpoint the submit handler calls.
-let signupMode = false;
+// The same card switches between login, signup, and recovery-code reset modes.
+let authMode = 'login'; // 'login' | 'signup' | 'reset'
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const isSignup = mode === 'signup';
+  const isReset = mode === 'reset';
+  $('reset-code-label').classList.toggle('hidden', !isReset);
+  $('reset-code').required = isReset;
+  $('signup-confirm-label').classList.toggle('hidden', !(isSignup || isReset));
+  $('signup-confirm').required = isSignup || isReset;
+  $('login-password-text').textContent = isReset ? 'new password' : 'password';
+  $('login-password').autocomplete = isSignup || isReset ? 'new-password' : 'current-password';
+  $('auth-submit').textContent = isSignup
+    ? 'create account'
+    : isReset
+      ? 'reset password'
+      : 'log in';
+  $('auth-toggle').textContent = mode === 'login' ? 'sign up' : 'log in instead';
+  $('auth-forgot').classList.toggle('hidden', mode !== 'login');
+  $('login-error').textContent = '';
+}
 
 $('auth-toggle').addEventListener('click', () => {
-  signupMode = !signupMode;
-  $('signup-confirm-label').classList.toggle('hidden', !signupMode);
-  $('signup-confirm').required = signupMode;
-  $('login-password').autocomplete = signupMode ? 'new-password' : 'current-password';
-  $('auth-submit').textContent = signupMode ? 'create account' : 'log in';
-  $('auth-toggle').textContent = signupMode ? 'log in instead' : 'sign up';
-  $('login-error').textContent = '';
+  setAuthMode(authMode === 'login' ? 'signup' : 'login');
+});
+
+$('auth-forgot').addEventListener('click', () => {
+  setAuthMode('reset');
+});
+
+async function copySecretText(text, btn) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    const prev = btn.textContent;
+    btn.textContent = 'copied!';
+    setTimeout(() => {
+      btn.textContent = prev;
+    }, 1500);
+  } catch {
+    btn.textContent = 'copy failed';
+  }
+}
+
+function showRecoveryBanner(message, code = '') {
+  $('recovery-banner-text').textContent = message;
+  const codeEl = $('recovery-banner-code');
+  const copyBtn = $('recovery-banner-copy');
+  if (code) {
+    codeEl.textContent = code;
+    codeEl.classList.remove('hidden');
+    copyBtn.classList.remove('hidden');
+  } else {
+    codeEl.textContent = '';
+    codeEl.classList.add('hidden');
+    copyBtn.classList.add('hidden');
+  }
+  $('recovery-banner').classList.remove('hidden');
+}
+
+$('recovery-banner-copy').addEventListener('click', () => {
+  copySecretText($('recovery-banner-code').textContent, $('recovery-banner-copy'));
+});
+
+$('recovery-banner-dismiss').addEventListener('click', () => {
+  $('recovery-banner').classList.add('hidden');
+  $('recovery-banner-code').textContent = '';
 });
 
 async function init() {
@@ -121,7 +177,7 @@ async function init() {
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('login-error').textContent = '';
-  if (signupMode) {
+  if (authMode === 'signup') {
     const password = $('login-password').value;
     if (password.length < 8) {
       $('login-error').textContent = 'password must be at least 8 characters';
@@ -132,15 +188,50 @@ $('login-form').addEventListener('submit', async (e) => {
       return;
     }
     try {
-      const { user } = await api('/api/register', {
+      const { user, recovery_code } = await api('/api/register', {
         method: 'POST',
         body: { username: $('login-username').value, password },
       });
       $('login-form').reset();
+      setAuthMode('login');
       enterApp(user); // auto-login: server already set the session cookie
+      if (recovery_code) {
+        showRecoveryBanner('Save your one-time recovery code (shown once):', recovery_code);
+      }
     } catch (err) {
       $('login-error').textContent =
         err.status === 400 ? err.message : 'signup failed, try again';
+    }
+    return;
+  }
+  if (authMode === 'reset') {
+    const newPassword = $('login-password').value;
+    if (newPassword.length < 8) {
+      $('login-error').textContent = 'new password must be at least 8 characters';
+      return;
+    }
+    if (newPassword !== $('signup-confirm').value) {
+      $('login-error').textContent = 'passwords do not match';
+      return;
+    }
+    try {
+      const { user } = await api('/api/reset-password', {
+        method: 'POST',
+        body: {
+          username: $('login-username').value,
+          recovery_code: $('reset-code').value,
+          new_password: newPassword,
+        },
+      });
+      $('login-form').reset();
+      setAuthMode('login');
+      enterApp(user);
+      showRecoveryBanner(
+        'Password reset! Your old recovery code was used — generate a new one in Settings (⚙).'
+      );
+    } catch (err) {
+      $('login-error').textContent =
+        err.status === 401 ? 'invalid username or recovery code' : err.message;
     }
     return;
   }
@@ -1231,22 +1322,66 @@ function refreshUserAvatars(userId, avatarUrl) {
 // Status text via textContent only; api() throws Error with .status set and
 // .message taken from the server's { error } body.
 
+function updateRecoveryStatusUI() {
+  const has = !!state.user?.has_recovery_code;
+  $('recovery-status').textContent = has
+    ? 'Status: active (rotating replaces the previous code).'
+    : 'Status: not set — generate one in case you forget your password.';
+  $('recovery-gen-btn').textContent = has ? 'rotate recovery code' : 'generate recovery code';
+}
+
+async function loadAdminUsers() {
+  const wrap = $('admin-reset-wrap');
+  if (!state.user?.is_admin) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  try {
+    const { users } = await api('/api/admin/users');
+    const select = $('admin-user-select');
+    select.textContent = '';
+    for (const u of users) {
+      const opt = document.createElement('option');
+      opt.value = String(u.id);
+      opt.textContent = u.is_admin ? `${u.username} (admin)` : u.username;
+      select.appendChild(opt);
+    }
+  } catch (err) {
+    $('admin-reset-notice').textContent = err.message;
+    $('admin-reset-notice').className = 'notice err';
+  }
+}
+
 function closeSettingsPanel() {
   $('settings-panel').classList.add('hidden');
   $('settings-notice').textContent = '';
+  $('recovery-notice').textContent = '';
+  $('recovery-output').classList.add('hidden');
+  $('recovery-code-value').textContent = '';
+  $('recovery-form').reset();
+  $('admin-reset-notice').textContent = '';
+  $('admin-reset-output').classList.add('hidden');
+  $('admin-temp-value').textContent = '';
+  $('admin-reset-form').reset();
 }
 
 $('settings-btn').addEventListener('click', () => {
   const panel = $('settings-panel');
-  panel.classList.toggle('hidden');
-  $('settings-notice').textContent = '';
-  if (!panel.classList.contains('hidden')) {
-    // Mic Setup first — device list + server STT health for the status strip.
-    refreshMicDevices().catch(() => {});
-    refreshSttServerStatus().catch(() => {});
-    updateMicStatusStrip();
-    $('settings-current').focus();
+  const opening = panel.classList.contains('hidden');
+  if (!opening) {
+    closeSettingsPanel();
+    return;
   }
+  panel.classList.remove('hidden');
+  $('settings-notice').textContent = '';
+  // Mic Setup first — device list + server STT health for the status strip.
+  refreshMicDevices().catch(() => {});
+  refreshSttServerStatus().catch(() => {});
+  updateMicStatusStrip();
+  updateRecoveryStatusUI();
+  loadAdminUsers().catch(() => {});
+  $('settings-current').focus();
 });
 
 $('settings-close').addEventListener('click', closeSettingsPanel);
@@ -1301,6 +1436,58 @@ $('settings-form').addEventListener('submit', async (e) => {
     notice.textContent = err.status === 401 ? 'current password incorrect' : err.message;
     notice.className = 'notice err';
   }
+});
+
+$('recovery-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const notice = $('recovery-notice');
+  notice.textContent = '';
+  try {
+    const { recovery_code } = await api('/api/me/recovery-code', {
+      method: 'POST',
+      body: { current_password: $('recovery-current').value },
+    });
+    $('recovery-form').reset();
+    if (state.user) state.user.has_recovery_code = true;
+    updateRecoveryStatusUI();
+    $('recovery-code-value').textContent = recovery_code;
+    $('recovery-output').classList.remove('hidden');
+    notice.textContent = 'save this code now — shown once';
+    notice.className = 'notice ok';
+  } catch (err) {
+    notice.textContent = err.status === 401 ? 'current password incorrect' : err.message;
+    notice.className = 'notice err';
+  }
+});
+
+$('recovery-copy-btn').addEventListener('click', () => {
+  copySecretText($('recovery-code-value').textContent, $('recovery-copy-btn'));
+});
+
+$('admin-reset-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const notice = $('admin-reset-notice');
+  notice.textContent = '';
+  const userId = $('admin-user-select').value;
+  if (!userId) return;
+  try {
+    const { user, temp_password } = await api(`/api/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+      method: 'POST',
+      body: { new_password: $('admin-temp-password').value },
+    });
+    $('admin-temp-password').value = '';
+    $('admin-temp-value').textContent = temp_password;
+    $('admin-reset-output').classList.remove('hidden');
+    notice.textContent = `reset ${user.username} — old sessions revoked`;
+    notice.className = 'notice ok';
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.className = 'notice err';
+  }
+});
+
+$('admin-copy-btn').addEventListener('click', () => {
+  copySecretText($('admin-temp-value').textContent, $('admin-copy-btn'));
 });
 
 // ---- composer add-on: speech-to-text (Phase 6.5 + 6.5b server fallback) ----

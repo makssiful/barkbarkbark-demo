@@ -122,6 +122,13 @@ try {
   // column already exists
 }
 
+// Migration: one-time self-service password recovery code (bcrypt hash).
+try {
+  db.exec('ALTER TABLE users ADD COLUMN recovery_code_hash TEXT');
+} catch {
+  // column already exists
+}
+
 export function listTables() {
   return db
     .prepare(

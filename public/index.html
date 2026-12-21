@@ -27,8 +27,12 @@
         username
         <input id="login-username" name="username" autocomplete="username" required />
       </label>
+      <label id="reset-code-label" class="hidden">
+        recovery code
+        <input id="reset-code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
+      </label>
       <label>
-        password
+        <span id="login-password-text">password</span>
         <input id="login-password" type="password" autocomplete="current-password" required />
       </label>
       <label id="signup-confirm-label" class="hidden">
@@ -38,6 +42,7 @@
       <p id="login-error" class="error" role="alert"></p>
       <button id="auth-submit" type="submit">log in</button>
       <button id="auth-toggle" class="ghost-btn" type="button">sign up</button>
+      <button id="auth-forgot" class="ghost-btn" type="button">forgot password?</button>
     </form>
   </main>
 
@@ -108,7 +113,7 @@
         <button id="settings-btn" type="button" title="settings">⚙</button>
       </header>
       <div id="settings-panel" class="hidden">
-        <form id="settings-form">
+        <div class="settings-stack">
           <!-- Mic Setup (Phase 6.5b): device, permission, engine, test, server STT status -->
           <section id="mic-setup" aria-labelledby="mic-setup-title">
             <h3 id="mic-setup-title">Mic Setup</h3>
@@ -149,14 +154,59 @@
             </select>
           </label>
           <hr class="settings-divider" />
-          <input id="settings-current" type="password" placeholder="current password" autocomplete="current-password" />
-          <input id="settings-new" type="password" placeholder="new password" autocomplete="new-password" />
+          <form id="settings-form" class="settings-subform">
+            <h3 class="settings-section-title">Change Password</h3>
+            <input id="settings-current" type="password" placeholder="current password" autocomplete="current-password" />
+            <input id="settings-new" type="password" placeholder="new password (min 8 chars)" autocomplete="new-password" />
+            <div class="settings-actions">
+              <button type="submit">change password</button>
+            </div>
+            <p id="settings-notice" class="notice" role="alert"></p>
+          </form>
+          <hr class="settings-divider" />
+          <form id="recovery-form" class="settings-subform">
+            <h3 class="settings-section-title">Recovery Code</h3>
+            <p id="recovery-status" class="mic-hint" role="status"></p>
+            <input id="recovery-current" type="password" placeholder="current password" autocomplete="current-password" />
+            <div class="settings-actions">
+              <button id="recovery-gen-btn" type="submit">generate recovery code</button>
+            </div>
+            <div id="recovery-output" class="secret-box hidden">
+              <code id="recovery-code-value"></code>
+              <button id="recovery-copy-btn" class="ghost-btn" type="button">copy</button>
+            </div>
+            <p id="recovery-notice" class="notice" role="alert"></p>
+          </form>
+          <div id="admin-reset-wrap" class="hidden">
+            <hr class="settings-divider" />
+            <form id="admin-reset-form" class="settings-subform">
+              <h3 class="settings-section-title">Admin · Reset Password</h3>
+              <label class="settings-select-label">
+                <span>user</span>
+                <select id="admin-user-select"></select>
+              </label>
+              <input id="admin-temp-password" type="text" placeholder="new password (blank = auto)" autocomplete="off" />
+              <div class="settings-actions">
+                <button type="submit">reset user password</button>
+              </div>
+              <div id="admin-reset-output" class="secret-box hidden">
+                <code id="admin-temp-value"></code>
+                <button id="admin-copy-btn" class="ghost-btn" type="button">copy</button>
+              </div>
+              <p id="admin-reset-notice" class="notice" role="alert"></p>
+            </form>
+          </div>
+          <hr class="settings-divider" />
           <div class="settings-actions">
-            <button type="submit">change password</button>
             <button id="settings-close" class="ghost-btn" type="button" title="close">close</button>
           </div>
-          <p id="settings-notice" class="notice" role="alert"></p>
-        </form>
+        </div>
+      </div>
+      <div id="recovery-banner" class="hidden" role="status">
+        <span id="recovery-banner-text"></span>
+        <code id="recovery-banner-code" class="hidden"></code>
+        <button id="recovery-banner-copy" class="ghost-btn hidden" type="button">copy</button>
+        <button id="recovery-banner-dismiss" class="ghost-btn" type="button">dismiss</button>
       </div>
       <div id="pins-panel" class="hidden">
         <div class="pins-title">pinned messages</div>
